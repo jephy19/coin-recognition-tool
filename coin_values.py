@@ -4,102 +4,129 @@ What this file does:
     2. Adds up the total value of all coins
     3. Writes the results onto the image so can see them
 """
+import csv
+import json
 import cv2
 
-# What each coin is worth (in dollars)
-COIN_VALUES = {
-    "nickel": 0.05,
-    "dime": 0.10,
-    "quarter": 0.25,
-    "loonie": 1.00,
-    "toonie": 2.00,
-}
+# What each coin is worth
+COIN_VALUES = {"nickel": 0.05, "dime": 0.10, "quarter": 0.25, "loonie": 1.00, "toonie": 2.00}
+
+# Other names a coin might have
+ALIASES = {"5c": "nickel", "10c": "dime", "25c": "quarter",
+           "1": "loonie", "$1": "loonie", "1$": "loonie",
+           "2": "toonie", "$2": "toonie", "2$": "toonie"}
+
+# Box colour for each coin type
+COLOURS = {"nickel": (0, 140, 255), "dime": (255, 0, 200), "quarter": (0, 190, 0),
+           "loonie": (0, 200, 220), "toonie": (255, 100, 0)}
+GREY = (128, 128, 128)  
+
+
+def normalize_label(label):
+    """" Dime " -> "dime", "5c" -> "nickel" """
+    label = str(label).strip().lower()
+    return ALIASES.get(label, label)
+
 
 def get_coin_value(label):
-    """Return the dollar value of ONE coin, e.g. get_coin_value("dime") -> 0.10"""
-    label = label.lower()            # "Dime" and "dime" should both work
+    """Value of ONE coin. Unknown coins are worth 0."""
+    return COIN_VALUES.get(normalize_label(label), 0.0)
 
-    if label in COIN_VALUES:
-        return COIN_VALUES[label]
-    else:
-        return 0.0                   
-
-# Add up all the coins
 def calculate_total(labels):
     """
-    Take a list of coin names and return two things:
-        total     - the combined value in dollars
-        breakdown - how many of each coin, e.g. {"dime": 2, "toonie": 1, ...}
+    labels = list of coin names
+    Returns (total in dollars, count of each coin type).
     """
-    # Start with a count of zero for every kind of coin
-    breakdown = {"nickel": 0, "dime": 0, "quarter": 0, "loonie": 0, "toonie": 0}
-
-    total_cents = 0   # add in CENTS (whole numbers) to avoid rounding errors
+    breakdown = {name: 0 for name in COIN_VALUES}
+    cents = 0                                   
 
     for label in labels:
-        label = label.lower()
-        if label in COIN_VALUES:
-            breakdown[label] = breakdown[label] + 1                  
-            total_cents = total_cents + round(COIN_VALUES[label] * 100)
+        name = normalize_label(label)
+        if name in COIN_VALUES:
+            breakdown[name] += 1
+            cents += round(COIN_VALUES[name] * 100)
 
-    total = total_cents / 100     
-    return total, breakdown
+    return cents / 100, breakdown
 
-# Print a summary in the console
-def print_report(labels):
+
+def print_report(labels, expected_total=None):
+    """Print the count and subtotal of each coin type, then the total."""
     total, breakdown = calculate_total(labels)
 
     print("Coins detected:", len(labels))
-
-    for name in breakdown:
-        count = breakdown[name]
-        if count > 0:                                  
-            money = count * COIN_VALUES[name]
-            print(f"  {name}: {count} coin(s) = ${money:.2f}")
-
+    for name, count in breakdown.items():
+        if count > 0:
+            print(f"  {name:<8} x{count}  = ${count * COIN_VALUES[name]:.2f}")
     print(f"TOTAL VALUE: ${total:.2f}")
+
+    if expected_total is not None:
+        result = "MATCH" if abs(total - expected_total) < 0.001 else "MISMATCH"
+        print(f"Expected:    ${expected_total:.2f}  -> {result}")
     return total
 
-# Draw the results on the image
-def draw_results(image, coins, total):
-    """
-    Draw a circle + label on every coin, and the total at the top of the image.
 
-    image : the picture
-    coins : a list of (x, y, radius, label), one entry per coin
-            x, y   = the coin's centre in pixels
-            radius = the coin's radius in pixels
-            label  = the coin's name, e.g. "dime"
-    total : the total value in dollars
+def draw_results(image, coins, total, expected_total=None):
     """
-    result = image.copy()         # copy so don't need to change the original picture
+    Draw a box and value on every coin, and the total at the top.
 
-    # Colours in OpenCV are (Blue, Green, Red), NOT (Red, Green, Blue)
-    GREEN = (0, 255, 0)
-    RED = (0, 0, 255)
-    WHITE = (255, 255, 255)
-    BLACK = (0, 0, 0)
-  
+    coins = list of (x, y, radius, label)   (x, y = centre in pixels)
+    expected_total = (optional) correct total, shows MATCH / MISMATCH
+    """
+    result = image.copy()                     
     font = cv2.FONT_HERSHEY_SIMPLEX
 
-    # Draw each coin 
-    for (x, y, radius, label) in coins:
-        value = get_coin_value(label)
-        text = f"{label} ${value:.2f}"         
+    for x, y, radius, label in coins:
+        x, y, r = int(x), int(y), int(radius)
+        name = normalize_label(label)
 
-        # Green circle around the coin
-        cv2.circle(result, (x, y), int(radius), GREEN, 2)
+        if name in COIN_VALUES:
+            colour, text = COLOURS[name], f"{name} ${COIN_VALUES[name]:.2f}"
+        else:
+            colour, text = GREY, "not counted"
 
-        # Text size grows with the coin so it is readable on big and small coins
-        text_size = max(0.4, radius / 60)
+        cv2.rectangle(result, (x - r, y - r), (x + r, y + r), colour, 3)
+        # Write the label above the box (or below it if the coin is near the top edge)
+        text_y = y - r - 8 if y - r > 55 else y + r + 22
+        cv2.putText(result, text, (max(0, x - r), text_y), font, max(0.45, r / 70), colour, 2)
 
-        # Write the label near the coin's centre
-        cv2.putText(result, text, (x - int(radius), y), font, text_size, RED, 2)
-
-    # Draw the banner at the top with the coin count and total
-    image_width = result.shape[1]
-    cv2.rectangle(result, (0, 0), (image_width, 40), BLACK, -1)  
-    banner_text = f"Coins: {len(coins)}   Total: ${total:.2f}"
-    cv2.putText(result, banner_text, (10, 28), font, 0.9, WHITE, 2)
-
+    # Banner at the top: coin count and total
+    banner = f"Coins: {len(coins)}   Total: ${total:.2f}"
+    if expected_total is not None:
+        ok = abs(total - expected_total) < 0.001
+        banner += f"   Expected: ${expected_total:.2f} {'MATCH' if ok else 'MISMATCH'}"
+    cv2.rectangle(result, (0, 0), (result.shape[1], 40), (0, 0, 0), -1)
+    cv2.putText(result, banner, (10, 28), font, 0.8, (255, 255, 255), 2)
     return result
+
+
+def save_results(results, csv_path):
+    """
+    Save the coin counts and total of every image to a CSV file.
+    results = list of (image_name, labels)
+    """
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["image", "coins"] + list(COIN_VALUES) + ["total"])
+        for image_name, labels in results:
+            total, breakdown = calculate_total(labels)
+            writer.writerow([image_name, len(labels)] + list(breakdown.values()) + [f"{total:.2f}"])
+
+
+def load_coco_annotations(json_path):
+    """
+    Read the dataset's answer file (COCO format).
+    Returns { "image.jpg": [(x, y, radius, label), ...] }
+    """
+    with open(json_path, encoding="utf-8-sig") as f:
+        data = json.load(f)
+
+    names = {c["id"]: normalize_label(c["name"]) for c in data["categories"]}
+    files = {img["id"]: img["file_name"] for img in data["images"]}
+    answers = {file_name: [] for file_name in files.values()}
+
+    for ann in data["annotations"]:
+        x, y, w, h = ann["bbox"]            
+        coin = (int(x + w / 2), int(y + h / 2), (w + h) / 4, names[ann["category_id"]])
+        answers[files[ann["image_id"]]].append(coin)
+
+    return answers
