@@ -162,22 +162,37 @@ def fit_model(train, validation=None):
             score = f1_score(val_labels, predictions, labels=COIN_NAMES, average="macro")
             if score > best_score:
                 best_model, best_score = model, score
-    svm = best_model.named_steps["svc"]
-    print(f"Validation macro F1: {best_score:.3f} (C={svm.C}, gamma={svm.gamma})")
-    return best_model
+    # svm = best_model.named_steps["svc"] 
+    # Updated to choose final_model after retraining using train and validation samples
+    best_c = best_model.named_steps["svc"].C
+    best_gamma = best_model.named_steps["svc"].gamma
+
+    final_features = np.concatenate((train_features, val_features))
+    final_labels = np.concatenate((train_labels, val_labels))
+
+    final_model = make_pipeline(
+            StandardScaler(),
+            SVC(kernel="rbf", C=best_c, gamma=best_gamma)
+        )
+
+    final_model.fit(final_features, final_labels)
+
+
+    print(f"Best Validation macro F1: {best_score:.3f} (C={best_c}, gamma={best_gamma})")
+    return final_model
 
 
 def main():
     parser = argparse.ArgumentParser(description="Train the coin denomination classifier.")
     parser.add_argument("--dataset", type=Path, default=Path("dataset"),
-                        help="COCO dataset root containing train and valid")
+                        help="COCO dataset root containing train, valid and test")
     parser.add_argument("--train-images", type=Path)
-    parser.add_argument("--train-labels", type=Path, help="COCO JSON file or YOLO label directory")
+    parser.add_argument("--train-labels", type=Path, help="COCO JSON file directory")
     parser.add_argument("--val-images", type=Path)
-    parser.add_argument("--val-labels", type=Path, help="COCO JSON file or YOLO label directory")
+    parser.add_argument("--val-labels", type=Path, help="COCO JSON file directory")
     parser.add_argument(
         "--classes", nargs="+", default=PILOT_CLASSES,
-        help="Class names in ascending YOLO ID order. The default matches pilot/labels.",
+        help="Class names in ascending COCO ID order. The default matches pilot/labels.",
     )
     parser.add_argument("--model", type=Path, default=Path("coin_model.joblib"))
     args = parser.parse_args()
@@ -195,7 +210,7 @@ def main():
                             or args.val_labels.resolve() == args.train_labels.resolve()):
         parser.error("Use separate training and validation folders.")
     class_names = tuple(name.lower() for name in args.classes)
-    if len(set(class_names)) != len(class_names) or not set(COIN_NAMES) <= set(class_names):
+    if len(set(class_names)) != len(class_names) or set(COIN_NAMES) != set(class_names):#removed not & changed <= to != in 2nd term to only allow the 5 denominations
         parser.error("--classes must include each target denomination exactly once.")
 
     try:

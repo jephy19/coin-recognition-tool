@@ -87,7 +87,7 @@ def main():
             img = preprocessing.load_image(str(img_path))
             _gray = preprocessing.convert_to_grayscale(img)
             _blurred = preprocessing.apply_gaussian_blur(_gray)
-            _binary = preprocessing.apply_threshold(_blurred)
+            #_binary = preprocessing.apply_threshold(_blurred) #already performed by detect_coins_contour function
             row["preprocess_status"] = "ok"
         except Exception as exc:
             row["preprocess_status"] = f"error:{exc}"
