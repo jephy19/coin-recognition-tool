@@ -1,2 +1,5 @@
-numpy>=1.21
-opencv-python>=4.5,<5
+numpy
+scikit-learn
+opencv-python
+scikit-image
+joblib
