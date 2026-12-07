@@ -19,6 +19,7 @@ ALIASES = {"5c": "nickel", "10c": "dime", "25c": "quarter",
 # Box colour for each coin type
 COLOURS = {"nickel": (0, 140, 255), "dime": (255, 0, 200), "quarter": (0, 190, 0),
            "loonie": (0, 200, 220), "toonie": (255, 100, 0)}
+BLACK = (0, 0, 0)
 GREY = (128, 128, 128)  
 
 
@@ -72,7 +73,7 @@ def draw_results(image, coins, total, expected_total=None):
     coins = list of (x, y, radius, label)   (x, y = centre in pixels)
     expected_total = (optional) correct total, shows MATCH / MISMATCH
     """
-    result = image.copy()                     
+    result = image.copy()                       # don't change the original
     font = cv2.FONT_HERSHEY_SIMPLEX
 
     for x, y, radius, label in coins:
@@ -85,9 +86,13 @@ def draw_results(image, coins, total, expected_total=None):
             colour, text = GREY, "not counted"
 
         cv2.rectangle(result, (x - r, y - r), (x + r, y + r), colour, 3)
-        # Write the label above the box (or below it if the coin is near the top edge)
-        text_y = y - r - 8 if y - r > 55 else y + r + 22
-        cv2.putText(result, text, (max(0, x - r), text_y), font, max(0.45, r / 70), colour, 2)
+        # Text size depends on the image width, so it fits small and big images
+        scale = max(0.4, min(0.8, result.shape[1] / 800))
+
+        # Label goes above the box, but never higher than just under the top banner
+        text_x = max(5, min(x - r + 5, result.shape[1] - 150))
+        text_y = max(y - r - 8, 65)
+        cv2.putText(result, text, (text_x, text_y), font, scale, colour, 2)
 
     # Banner at the top: coin count and total
     banner = f"Coins: {len(coins)}   Total: ${total:.2f}"
@@ -125,7 +130,7 @@ def load_coco_annotations(json_path):
     answers = {file_name: [] for file_name in files.values()}
 
     for ann in data["annotations"]:
-        x, y, w, h = ann["bbox"]            
+        x, y, w, h = ann["bbox"]                # COCO box: top-left corner, width, height
         coin = (int(x + w / 2), int(y + h / 2), (w + h) / 4, names[ann["category_id"]])
         answers[files[ann["image_id"]]].append(coin)
 
